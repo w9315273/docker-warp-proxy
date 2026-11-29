@@ -21,17 +21,15 @@ com.cloudflare.warp://超级长的一串字符复制下来
 
 ## docker compose
 
-在仓库自带的 [docker-compose.yaml](docker-compose.yaml) 所在目录运行以下命令。
-
 ```bash
 docker compose up -d
 ```
 
-Compose 会根据 `SOCKS5_PROXY_PORT` 和 `HTTP_PROXY_PORT` 同步设置监听和发布端口。沿用旧 HTTP 端口的部署可在 `.env` 中设置 `HTTP_PROXY_PORT=1081`。
-
 ## 测试
+
 ```bash
-curl --socks5-hostname 127.0.0.1:1080 https://www.cloudflare.com/cdn-cgi/trace
-curl --proxy http://127.0.0.1:3128 https://www.cloudflare.com/cdn-cgi/trace
+curl -fsS --socks5-hostname 127.0.0.1:1080 https://www.cloudflare.com/cdn-cgi/trace | grep '^warp='
+curl -fsS --proxy http://127.0.0.1:3128 https://www.cloudflare.com/cdn-cgi/trace | grep '^warp='
 ```
-两条 HTTPS 请求分别验证 SOCKS5 TCP 和 HTTP CONNECT。返回 `warp=on` 或 `warp=plus` 表示相应入口经过 WARP。
+
+`warp=on` 或 `warp=plus` 表示请求经过 WARP。
