@@ -1,8 +1,8 @@
 # Docker WARP Proxy
 
-### Cloudflare WARP 一键容器代理 支持UDP
-### 配置自动注册, 免费账号/LICENSE/ZeroTrust 3种模式
-<br><br>
+容器使用官方 Cloudflare WARP 客户端建立隧道，3proxy 提供 SOCKS5（默认 `1080`）和 HTTP（默认 `3128`，支持 HTTPS CONNECT）代理。两个入口只转发 TCP 连接，均通过 `CloudflareWARP` 接口出站。
+
+支持免费账户、License 和 Zero Trust。升级时请继续挂载原来的注册目录。启动脚本会复用已有身份，仅在 WARP 明确报告缺少注册记录时创建账户。查询持续失败时，容器会退出并保留注册数据。
 
 ## ZeroTrust `TOKEN_URL` 获取方法
 首先需要有 ZeroTrust 账号, 自行免费开通.<br>
@@ -19,55 +19,19 @@ com.cloudflare.warp://超级长的一串字符复制下来
 ⚠️ `TOKEN_URL` 有时限, 尽快运行容器完成绑定. ⚠️
 <br><br>
 
-## docker cli
+## docker compose
+
+在仓库自带的 [docker-compose.yaml](docker-compose.yaml) 所在目录运行以下命令。
 
 ```bash
-docker run -d \
-  --name WARP \
-  --restart always \
-  -p 1080:1080/tcp \
-  -p 1080:1080/udp \
-  -v ./warp-data:/var/lib/cloudflare-warp \
-  -e SOCKS5_PROXY_PORT=1080 \
-  -e HTTP_PROXY_PORT=3128 \
-  -e WARP_LICENSE_KEY= "" \    # 可选, 你的LICENSE_KEY \
-  -e WARP_TOKEN_URL= "" \       # 可选, 获取到的TOKEN_URL \
-  --cap-add NET_ADMIN \
-  --device /dev/net/tun \
-  --sysctl net.ipv4.ip_forward=1 \
-  ghcr.io/w9315273/docker-warp-proxy:latest
+docker compose up -d
 ```
 
-## docker compose
-```yaml
-services:
-  WARP:
-    image: ghcr.io/w9315273/docker-warp-proxy:latest
-    container_name: WARP
-    network_mode: bridge
-    ports:
-      - "1080:1080/tcp"
-      - "1080:1080/udp"
-      - "3128:3128/tcp"
-    environment:
-      SOCKS5_PROXY_PORT: "1080"
-      HTTP_PROXY_PORT: "3128"
-      WARP_LICENSE_KEY: ""    # 可选, 你的LICENSE_KEY
-      WARP_TOKEN_URL: ""      # 可选, 获取到的TOKEN_URL
-    volumes:
-      - ./WARP:/var/lib/cloudflare-warp
-    cap_add:
-      - NET_ADMIN
-    devices:
-      - /dev/net/tun:/dev/net/tun
-    sysctls:
-      - net.ipv4.ip_forward=1
-    restart: always
-```
+Compose 会根据 `SOCKS5_PROXY_PORT` 和 `HTTP_PROXY_PORT` 同步设置监听和发布端口。沿用旧 HTTP 端口的部署可在 `.env` 中设置 `HTTP_PROXY_PORT=1081`。
 
 ## 测试
 ```bash
 curl --socks5-hostname 127.0.0.1:1080 https://www.cloudflare.com/cdn-cgi/trace
 curl --proxy http://127.0.0.1:3128 https://www.cloudflare.com/cdn-cgi/trace
 ```
-返回字段中 `warp=on` 或 `warp=plus` 表示成功
+两条 HTTPS 请求分别验证 SOCKS5 TCP 和 HTTP CONNECT。返回 `warp=on` 或 `warp=plus` 表示相应入口经过 WARP。

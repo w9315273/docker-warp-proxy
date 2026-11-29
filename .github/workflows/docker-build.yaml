@@ -1,9 +1,16 @@
 name: 构建并推送 docker-warp-proxy 镜像
 
 on:
+  push:
+    branches: [main]
+    paths: [Dockerfile]
   schedule:
     - cron: '0 1 * * 3'
   workflow_dispatch: {}
+
+concurrency:
+  group: docker-warp-proxy-release
+  cancel-in-progress: false
 
 env:
   REGISTRY: ghcr.io
@@ -12,74 +19,63 @@ env:
 jobs:
   check:
     name: 🔍 检查新版本
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     outputs:
-      build: ${{ steps.vercmp.outputs.build }}
-      warp: ${{ steps.vercmp.outputs.warp }}
+      build: ${{ steps.release.outputs.build }}
+      project: ${{ steps.release.outputs.project }}
+      warp: ${{ steps.remote.outputs.warp }}
+      tag: ${{ steps.release.outputs.tag }}
     steps:
-      - name: 📥 检出代码
+      - name: 📥 检出代码和发布标签
         uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
 
       - name: 🌐 获取远程 WARP 版本
         id: remote
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y curl gnupg lsb-release
-          
-          curl -fsSL https://pkg.cloudflareclient.com/pubkey.gpg \
-            | sudo gpg --dearmor -o /usr/share/keyrings/cloudflare-warp-archive-keyring.gpg
-          
-          echo "deb [signed-by=/usr/share/keyrings/cloudflare-warp-archive-keyring.gpg] https://pkg.cloudflareclient.com/ $(lsb_release -c -s) main" \
-            | sudo tee /etc/apt/sources.list.d/cloudflare-client.list
-          
-          sudo apt-get update -qq
-          remote=$(apt-cache policy cloudflare-warp | awk -F': *' '/Candidate:/ {print $2}')
-          
-          if [[ -z "${remote}" || "${remote}" == "(none)" ]]; then
-            remote="0"
-          fi
-          
-          echo "remote=${remote}" >> "$GITHUB_OUTPUT"
-
-      - name: 📖 读取本地 WARP 版本
-        id: local
         shell: bash
         run: |
           set -euo pipefail
-          git fetch --tags --force
-
-          last_tag=$(git tag --list '*+WARP*' --sort=-creatordate | head -n 1 || true)
-
-          if [[ -n "${last_tag}" ]]; then
-            shopt -s nocasematch
-            if [[ "${last_tag}" =~ \+WARP\.?([0-9.]+)$ ]]; then
-              local_ver="${BASH_REMATCH[1]}"
-            else
-              local_ver="0"
-            fi
-            shopt -u nocasematch
-          else
-            local_ver="0"
+          curl -fsSL https://pkg.cloudflareclient.com/pubkey.gpg | sudo tee /usr/share/keyrings/cloudflare-warp.asc >/dev/null
+          . /etc/os-release
+          echo "deb [signed-by=/usr/share/keyrings/cloudflare-warp.asc] https://pkg.cloudflareclient.com/ ${VERSION_CODENAME} main" | sudo tee /etc/apt/sources.list.d/cloudflare-client.list >/dev/null
+          sudo apt-get update -qq
+          warp=$(LC_ALL=C apt-cache policy cloudflare-warp | awk '$1 == "Candidate:" { print $2 }')
+          if [[ -z "$warp" || "$warp" == "(none)" ]]; then
+            echo "无法获取 cloudflare-warp 的候选版本" >&2
+            exit 1
           fi
+          echo "warp=$warp" >> "$GITHUB_OUTPUT"
 
-          echo "local=${local_ver}" >> "$GITHUB_OUTPUT"
-
-      - name: ⚖️ 比较版本
-        id: vercmp
+      - name: 🏷️ 检查项目和 WARP 的版本组合
+        id: release
+        shell: bash
+        env:
+          WARP_VERSION: ${{ steps.remote.outputs.warp }}
         run: |
-          if dpkg --compare-versions "${{ steps.remote.outputs.remote }}" gt "${{ steps.local.outputs.local }}"; then
-            echo "build=true" >> $GITHUB_OUTPUT
-            echo "warp=${{ steps.remote.outputs.remote }}" >> $GITHUB_OUTPUT
-          else
-            echo "build=false" >> $GITHUB_OUTPUT
-            echo "warp=${{ steps.remote.outputs.remote }}" >> $GITHUB_OUTPUT
+          set -euo pipefail
+          project=$(sed -n 's/^ARG PROJECT_VERSION=//p' Dockerfile)
+          if ! [[ "$project" =~ ^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$ ]]; then
+            echo "Dockerfile 中的 PROJECT_VERSION 必须是 x.y.z 格式" >&2
+            exit 1
           fi
+
+          tag="${project}+WARP.${WARP_VERSION}"
+          git check-ref-format "refs/tags/$tag"
+          existing=$(git tag --list "$tag")
+          if [[ -n "$existing" ]]; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "project=$project" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
   build-and-push:
     name: 🏗️ 构建并发布
     needs: check
     if: needs.check.outputs.build == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     permissions:
       contents: write
       packages: write
@@ -94,41 +90,28 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: 📝 读取代码版本号
-        id: codever
-        run: |
-          CODE=$(cat VERSION | tr -d ' \n')
-          echo "code=$CODE" >> $GITHUB_OUTPUT
-
       - name: 🏷️ 生成镜像元数据
         id: meta
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
-            type=raw,value=${{ steps.codever.outputs.code }}+WARP.${{ needs.check.outputs.warp }}
+            type=raw,value=${{ needs.check.outputs.project }}-WARP.${{ needs.check.outputs.warp }}
             type=raw,value=latest
+          labels: |
+            org.opencontainers.image.version=${{ needs.check.outputs.project }}
 
       - name: 🐳 构建并推送 Docker 镜像
         uses: docker/build-push-action@v6
         with:
           context: .
+          build-args: |
+            WARP_VERSION=${{ needs.check.outputs.warp }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
 
-      - name: 🏷️ 推送 Git Tag
+      - name: 🏷️ 推送发布标签
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          CODE_VER="${{ steps.codever.outputs.code }}"
-          WARP_VER="${{ needs.check.outputs.warp }}"
-          NEW_TAG="${CODE_VER}+WARP.${WARP_VER}"
-
-          if git ls-remote --exit-code --tags origin "$NEW_TAG" >/dev/null; then
-            echo "🟢 Tag $NEW_TAG 已存在,跳过 push"
-          else
-            echo "🚀 推送新 Tag $NEW_TAG"
-            git tag "$NEW_TAG"
-            git push origin "$NEW_TAG"
-          fi
+          RELEASE_TAG: ${{ needs.check.outputs.tag }}
+        run: git push origin "HEAD:refs/tags/$RELEASE_TAG"

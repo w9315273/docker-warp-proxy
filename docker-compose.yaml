@@ -4,17 +4,16 @@ services:
     container_name: WARP
     network_mode: bridge
     ports:
-      - "1080:1080/tcp"
-      - "1080:1080/udp"
-      - "1081:1081/tcp"
+      - "${SOCKS5_PROXY_PORT:-1080}:${SOCKS5_PROXY_PORT:-1080}/tcp"
+      - "${HTTP_PROXY_PORT:-3128}:${HTTP_PROXY_PORT:-3128}/tcp"
     dns:
       - 1.1.1.1
       - 1.0.0.1
     environment:
-      SOCKS5_PROXY_PORT: "1080"
-      HTTP_PROXY_PORT: "1081"
-      WARP_LICENSE_KEY: "${WARP_LICENSE_KEY}"
-      WARP_TOKEN_URL: "${WARP_TOKEN_URL}"
+      SOCKS5_PROXY_PORT: "${SOCKS5_PROXY_PORT:-1080}"
+      HTTP_PROXY_PORT: "${HTTP_PROXY_PORT:-3128}"
+      WARP_LICENSE_KEY: "${WARP_LICENSE_KEY:-}"
+      WARP_TOKEN_URL: "${WARP_TOKEN_URL:-}"
     volumes:
       - ./WARP:/var/lib/cloudflare-warp
     cap_add:
