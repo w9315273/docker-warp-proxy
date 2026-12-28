@@ -1,6 +1,6 @@
 FROM ubuntu:26.04
 
-ARG PROJECT_VERSION=2.0.0
+ARG PROJECT_VERSION=2.0.1
 ARG THREEPROXY_VERSION=1.0.4-261121090854
 ARG WARP_VERSION
 
@@ -12,7 +12,7 @@ RUN apt-get update && \
     echo "deb [signed-by=/usr/share/keyrings/cloudflare-warp.asc] https://pkg.cloudflareclient.com/ ${VERSION_CODENAME} main" > /etc/apt/sources.list.d/cloudflare-client.list && \
     echo "deb [signed-by=/usr/share/keyrings/3proxy.asc] https://3proxy.org/repo/deb current main" > /etc/apt/sources.list.d/3proxy.list && \
     apt-get update && \
-    apt-get install -y --no-install-recommends "3proxy=${THREEPROXY_VERSION}" "cloudflare-warp${WARP_VERSION:+=$WARP_VERSION}" && \
+    apt-get install -y --no-install-recommends "3proxy=${THREEPROXY_VERSION}" "cloudflare-mesh${WARP_VERSION:+=$WARP_VERSION}" && \
     apt-get purge -y --auto-remove curl && \
     apt-get clean && rm -rf /var/lib/apt/lists/*
 

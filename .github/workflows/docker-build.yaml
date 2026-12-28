@@ -40,9 +40,9 @@ jobs:
           . /etc/os-release
           echo "deb [signed-by=/usr/share/keyrings/cloudflare-warp.asc] https://pkg.cloudflareclient.com/ ${VERSION_CODENAME} main" | sudo tee /etc/apt/sources.list.d/cloudflare-client.list >/dev/null
           sudo apt-get update -qq
-          warp=$(LC_ALL=C apt-cache policy cloudflare-warp | awk '$1 == "Candidate:" { print $2 }')
+          warp=$(LC_ALL=C apt-cache policy cloudflare-mesh | awk '$1 == "Candidate:" { print $2 }')
           if [[ -z "$warp" || "$warp" == "(none)" ]]; then
-            echo "无法获取 cloudflare-warp 的候选版本" >&2
+            echo "无法获取 cloudflare-mesh 的候选版本" >&2
             exit 1
           fi
           echo "warp=$warp" >> "$GITHUB_OUTPUT"

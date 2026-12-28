@@ -10,7 +10,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'log "收到退出信号, 正在停止服务..."; exit 0' SIGTERM SIGINT
 log "构建版本: $(cat /VERSION 2>/dev/null || echo unknown)"
-WARP_VER="$(dpkg-query -W -f='${Version}\n' cloudflare-warp 2>/dev/null | sed 's/-.*$//' || true)"
+WARP_VER="$(dpkg-query -W -f='${Version}\n' cloudflare-mesh 2>/dev/null | sed 's/-.*$//' || true)"
 [ -z "$WARP_VER" ] && WARP_VER="unknown"
 log "WARP 版本: ${WARP_VER}"
 
